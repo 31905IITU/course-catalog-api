@@ -1,11 +1,13 @@
 
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+
+import problem
+import services
 
 from db import get_db
 from models import Course, Enrollment, Student
@@ -21,6 +23,7 @@ from schemas import (
 
 
 app = FastAPI(title="Course Catalog API")
+problem.install(app)
 
 app.add_middleware(
     CORSMiddleware,
@@ -37,40 +40,6 @@ def pagination(page: int = 1, page_size: int = 20):
         "offset": (page - 1) * page_size,
         "limit": page_size,
     }
-
-
-def handle_integrity_error(exc: IntegrityError):
-    constraint = getattr(
-        getattr(exc.orig, "diag", None),
-        "constraint_name",
-        None,
-    )
-
-    errors = {
-        "students_email_key": (
-            409,
-            "Student with this email already exists",
-        ),
-        "enrollments_course_id_student_id_key": (
-            409,
-            "Student is already enrolled in this course",
-        ),
-        "enrollments_course_id_fkey": (
-            404,
-            "Course not found",
-        ),
-        "enrollments_student_id_fkey": (
-            404,
-            "Student not found",
-        ),
-    }
-
-    status_code, message = errors.get(
-        constraint,
-        (400, "Database constraint violation"),
-    )
-
-    raise HTTPException(status_code=status_code, detail=message)
 
 
 @app.get("/")
@@ -109,9 +78,9 @@ def get_course(course_id: str, db: SessionDep):
     course = db.get(Course, course_id)
 
     if course is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Course not found",
+        raise services.ServiceError(
+            "COURSE_NOT_FOUND",
+            "Course not found",
         )
 
     return course
@@ -119,42 +88,12 @@ def get_course(course_id: str, db: SessionDep):
 
 @app.post("/courses/{course_id}/like", response_model=CourseOut)
 def like_course(course_id: str, db: SessionDep):
-    stmt = (
-        update(Course)
-        .where(Course.id == course_id)
-        .values(likes=Course.likes + 1)
-        .returning(Course)
-    )
-
-    course = db.scalars(stmt).one_or_none()
-
-    if course is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Course not found",
-        )
-
-    db.commit()
-    return course
+    return services.like_course(db, course_id)
 
 
 @app.post("/students", response_model=StudentOut, status_code=201)
 def create_student(data: StudentIn, db: SessionDep):
-    student = Student(
-        name=data.name,
-        email=data.email,
-    )
-
-    db.add(student)
-
-    try:
-        db.commit()
-        db.refresh(student)
-    except IntegrityError as exc:
-        db.rollback()
-        handle_integrity_error(exc)
-
-    return student
+    return services.create_student(db, data.name, data.email)
 
 
 @app.post(
@@ -163,21 +102,7 @@ def create_student(data: StudentIn, db: SessionDep):
     status_code=201,
 )
 def create_enrollment(data: EnrollmentIn, db: SessionDep):
-    enrollment = Enrollment(
-        course_id=data.course_id,
-        student_id=data.student_id,
-    )
-
-    db.add(enrollment)
-
-    try:
-        db.commit()
-        db.refresh(enrollment)
-    except IntegrityError as exc:
-        db.rollback()
-        handle_integrity_error(exc)
-
-    return enrollment
+    return services.enroll(db, data.course_id, data.student_id)
 
 
 @app.get("/enrollments", response_model=list[EnrollmentDetail])
