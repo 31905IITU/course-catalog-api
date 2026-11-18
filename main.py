@@ -9,6 +9,7 @@ from graphql_api import graphql_app
 
 import problem
 import services
+import counter
 
 from db import get_db
 from models import Course, Enrollment, Student
@@ -25,6 +26,7 @@ from schemas import (
 
 app = FastAPI(title="Course Catalog API")
 problem.install(app)
+counter.install(app)
 
 app.add_middleware(
     CORSMiddleware,
