@@ -5,6 +5,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from graphql_api import graphql_app
 
 import problem
 import services
@@ -33,6 +34,7 @@ app.add_middleware(
 )
 
 SessionDep = Annotated[Session, Depends(get_db)]
+app.include_router(graphql_app, prefix="/graphql")
 
 
 def pagination(page: int = 1, page_size: int = 20):
