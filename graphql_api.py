@@ -5,20 +5,46 @@ from typing import Annotated
 
 import strawberry
 from fastapi import Depends
+from graphql import GraphQLError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from strawberry.dataloader import DataLoader
+from strawberry.extensions import (
+    DisableIntrospection,
+    MaskErrors,
+    MaxAliasesLimiter,
+    QueryDepthLimiter,
+)
 from strawberry.fastapi import BaseContext, GraphQLRouter
 from strawberry.types import Info
 
 import services
 
+from config import settings
 from db import get_db
 from models import Course, Enrollment, Student
 
 
+def check_limit(limit: int) -> int:
+    if limit < 1 or limit > 100:
+        raise GraphQLError("limit must be between 1 and 100")
+    return limit
+
+
+def parse_id(value: strawberry.ID) -> int:
+    try:
+        return int(value)
+    except ValueError:
+        raise GraphQLError(f"Invalid ID: {value!r}") from None
+
+
+def should_mask(error: GraphQLError) -> bool:
+    """Hide unexpected exceptions; our GraphQLError and query errors stay visible."""
+    original = error.original_error
+    return original is not None and not isinstance(original, GraphQLError)
+
+
 def batch_loader(db: Session, column, many: bool = False) -> DataLoader:
-    """Load related rows for multiple keys with one IN query."""
     model = column.class_
 
     async def load(keys: list) -> list:
@@ -43,12 +69,9 @@ def batch_loader(db: Session, column, many: bool = False) -> DataLoader:
 
 
 class Context(BaseContext):
-    """Created per request: the session and loaders don't outlive the request."""
-
     def __init__(self, db: Session):
         super().__init__()
         self.db = db
-
         self.course_loader = batch_loader(db, Course.id)
         self.student_loader = batch_loader(db, Student.id)
         self.enrollments_of_course = batch_loader(
@@ -145,7 +168,7 @@ class Query:
         stmt = (
             select(Course)
             .order_by(Course.likes.desc(), Course.id)
-            .limit(limit)
+            .limit(check_limit(limit))
         )
 
         if is_elective is not None:
@@ -159,12 +182,16 @@ class Query:
 
     @strawberry.field
     def students(self, info: Info, limit: int = 20) -> list[StudentType]:
-        stmt = select(Student).order_by(Student.id).limit(limit)
+        stmt = (
+            select(Student)
+            .order_by(Student.id)
+            .limit(check_limit(limit))
+        )
         return info.context.db.scalars(stmt).all()
 
     @strawberry.field
     def student(self, info: Info, id: strawberry.ID) -> StudentType | None:
-        return info.context.db.get(Student, int(id))
+        return info.context.db.get(Student, parse_id(id))
 
     @strawberry.field
     def enrollments(
@@ -172,7 +199,11 @@ class Query:
         info: Info,
         limit: int = 20,
     ) -> list[EnrollmentType]:
-        stmt = select(Enrollment).order_by(Enrollment.id).limit(limit)
+        stmt = (
+            select(Enrollment)
+            .order_by(Enrollment.id)
+            .limit(check_limit(limit))
+        )
         return info.context.db.scalars(stmt).all()
 
 
@@ -184,7 +215,7 @@ class Mutation:
             enrollment = services.enroll(
                 info.context.db,
                 input.course_id,
-                int(input.student_id),
+                parse_id(input.student_id),
             )
             return EnrollPayload(enrollment=enrollment)
         except services.ServiceError as err:
@@ -199,5 +230,20 @@ class Mutation:
             return LikePayload(user_errors=as_user_errors(err))
 
 
-schema = strawberry.Schema(query=Query, mutation=Mutation)
+extensions = [
+    QueryDepthLimiter(max_depth=5),
+    MaxAliasesLimiter(max_alias_count=10),
+    MaskErrors(should_mask_error=should_mask),
+]
+
+if not settings.graphql_introspection:
+    extensions.append(DisableIntrospection())
+
+
+schema = strawberry.Schema(
+    query=Query,
+    mutation=Mutation,
+    extensions=extensions,
+)
+
 graphql_app = GraphQLRouter(schema, context_getter=get_context)
