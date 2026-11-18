@@ -5,11 +5,10 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from graphql_api import graphql_app
 
+import counter
 import problem
 import services
-import counter
 
 from db import get_db
 from models import Course, Enrollment, Student
@@ -23,6 +22,8 @@ from schemas import (
     StudentOut,
 )
 
+from graphql_api import graphql_app
+
 
 app = FastAPI(title="Course Catalog API")
 problem.install(app)
@@ -35,8 +36,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-SessionDep = Annotated[Session, Depends(get_db)]
 app.include_router(graphql_app, prefix="/graphql")
+
+SessionDep = Annotated[Session, Depends(get_db)]
 
 
 def pagination(page: int = 1, page_size: int = 20):
@@ -44,6 +46,22 @@ def pagination(page: int = 1, page_size: int = 20):
         "offset": (page - 1) * page_size,
         "limit": page_size,
     }
+
+
+def enrollment_details():
+    return (
+        select(
+            Enrollment.id,
+            Enrollment.course_id,
+            Course.title.label("course_title"),
+            Enrollment.student_id,
+            Student.name.label("student_name"),
+            Enrollment.enrolled_at,
+        )
+        .join(Enrollment.course)
+        .join(Enrollment.student)
+        .order_by(Enrollment.id)
+    )
 
 
 @app.get("/")
@@ -100,6 +118,19 @@ def create_student(data: StudentIn, db: SessionDep):
     return services.create_student(db, data.name, data.email)
 
 
+@app.get("/students/{student_id}", response_model=StudentOut)
+def get_student(student_id: int, db: SessionDep):
+    student = db.get(Student, student_id)
+
+    if student is None:
+        raise services.ServiceError(
+            "STUDENT_NOT_FOUND",
+            "Student not found",
+        )
+
+    return student
+
+
 @app.post(
     "/enrollments",
     response_model=EnrollmentOut,
@@ -111,20 +142,17 @@ def create_enrollment(data: EnrollmentIn, db: SessionDep):
 
 @app.get("/enrollments", response_model=list[EnrollmentDetail])
 def list_enrollments(db: SessionDep):
-    stmt = (
-        select(
-            Enrollment.id,
-            Enrollment.course_id,
-            Course.title.label("course_title"),
-            Enrollment.student_id,
-            Student.name.label("student_name"),
-            Enrollment.enrolled_at,
-        )
-        .join(Enrollment.course)
-        .join(Enrollment.student)
-        .order_by(Enrollment.id)
-    )
+    return db.execute(enrollment_details()).all()
 
+
+@app.get(
+    "/students/{student_id}/enrollments",
+    response_model=list[EnrollmentDetail],
+)
+def list_student_enrollments(student_id: int, db: SessionDep):
+    stmt = enrollment_details().where(
+        Enrollment.student_id == student_id
+    )
     return db.execute(stmt).all()
 
 
