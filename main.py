@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -143,12 +143,25 @@ def get_student(student_id: int, db: SessionDep):
     response_model=EnrollmentOut,
     status_code=201,
 )
-def create_enrollment(data: EnrollmentIn, db: SessionDep):
+def create_enrollment(
+    data: EnrollmentIn,
+    db: SessionDep,
+    user: auth.CurrentUser,
+):
+    if not auth.can_access_student(user, data.student_id):
+        raise HTTPException(
+            status_code=403,
+            detail="You can only enroll yourself",
+    )
+
     return services.enroll(db, data.course_id, data.student_id)
 
 
 @app.get("/enrollments", response_model=list[EnrollmentDetail])
-def list_enrollments(db: SessionDep):
+def list_enrollments(
+    db: SessionDep,
+    _: auth.AdminUser,
+):
     return db.execute(enrollment_details()).all()
 
 

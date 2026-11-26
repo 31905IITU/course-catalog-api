@@ -3,6 +3,15 @@ import httpx
 
 BASE = "http://localhost:8000"
 
+login = httpx.post(
+    f"{BASE}/auth/login",
+    data={
+        "username": "admin@example.com",
+        "password": "admin-demo-password",
+    },
+)
+HEADERS = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
 # (description, path, request body, expected status)
 CASES = [
     (
@@ -40,7 +49,7 @@ CASES = [
 failed = 0
 
 for title, path, body, expected in CASES:
-    response = httpx.post(BASE + path, json=body)
+    response = httpx.post(BASE + path, json=body, headers=HEADERS)
     ok = response.status_code == expected
     failed += not ok
     mark = "ok " if ok else "FAIL"
