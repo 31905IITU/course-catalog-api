@@ -7,6 +7,7 @@ class Settings(BaseSettings):
 
     database_url: str
     secret_key: str = Field(min_length=32)
+    access_token_minutes: int = 15
     sql_echo: bool = False
     graphql_introspection: bool = True
 

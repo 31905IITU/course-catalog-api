@@ -1,4 +1,3 @@
-
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
@@ -6,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+import auth
 import counter
 import problem
 import services
@@ -20,6 +20,7 @@ from schemas import (
     EnrollmentOut,
     StudentIn,
     StudentOut,
+    UserOut,
 )
 
 from graphql_api import graphql_app
@@ -36,6 +37,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(graphql_app, prefix="/graphql")
 
 SessionDep = Annotated[Session, Depends(get_db)]
@@ -67,6 +69,11 @@ def enrollment_details():
 @app.get("/")
 def read_root():
     return {"message": "Course Catalog API is running"}
+
+
+@app.get("/me", response_model=UserOut)
+def read_me(user: auth.CurrentUser):
+    return user
 
 
 @app.get("/courses", response_model=list[CourseOut])

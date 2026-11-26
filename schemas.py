@@ -52,3 +52,16 @@ class EnrollmentDetail(EnrollmentOut):
 class CourseStats(CamelModel):
     course_id: str
     enrolled: int
+
+class Token(BaseModel):
+    """The field names follow the OAuth2 standard."""
+
+    access_token: str
+    token_type: str = "bearer"
+
+
+class UserOut(CamelModel):
+    id: int
+    email: EmailStr
+    role: str
+    student_id: int | None
