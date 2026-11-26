@@ -86,3 +86,30 @@ class Enrollment(Base):
     student: Mapped["Student"] = relationship(
         back_populates="enrollments"
     )
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('student', 'admin')",
+            name="role",
+        ),
+        UniqueConstraint("email"),
+        UniqueConstraint("student_id"),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger,
+        Identity(always=True),
+        primary_key=True,
+    )
+    email: Mapped[str]
+    password_hash: Mapped[str]
+    role: Mapped[str] = mapped_column(
+        server_default=text("'student'")
+    )
+    student_id: Mapped[int | None] = mapped_column(
+        ForeignKey("students.id", ondelete="SET NULL"),
+        nullable=True,
+    )

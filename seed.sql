@@ -1,4 +1,9 @@
-TRUNCATE enrollments, students, courses RESTART IDENTITY;
+
+-- Starting data for the course catalog.
+-- This file clears users, enrollments, students and courses.
+-- Demo users are created separately by seed_users.py.
+
+TRUNCATE users, enrollments, students, courses RESTART IDENTITY;
 
 INSERT INTO courses (id, title, description, credits, is_elective, likes, level)
 VALUES
